@@ -18,7 +18,7 @@ import { canHide, hiddenSummary, hideSelected, inView, nothingHidden, type Hidde
 import { Kbd } from "./Kbd";
 import { MagnifyButton, type Magnify } from "./Magnified";
 import type { CatalogTable } from "./gateway";
-import { looksLikeJson } from "./json";
+import { isLongText, looksLikeJson } from "./json";
 import { MAX_RELATED, relatedKeys, relatedQuery, relationLabel, relationsOf, type Relation } from "./related";
 import { ResizeHandle } from "./resize";
 import type { ResultSet } from "./results";
@@ -346,14 +346,14 @@ export function ResultsGrid({
     }
   }
 
-  /** A cell of a result that can be changed is edited in place, or in a pop-up when it is JSON, runs over several lines, or is opened with Alt held, which is also where it can be made NULL. Any other cell that holds JSON opens the viewer. */
+  /** A cell of a result that can be changed is edited in place, or in a pop-up when it is JSON, runs over several lines, or is long or opened with Alt held, which is also where it can be made NULL. Any other cell that holds JSON, or long text, opens the viewer. */
   function open(row: number, column: number, value: string | null, full: boolean) {
     const field = source?.columns[column];
     if (onSave && field && !pending.deleted.has(row)) {
       const current = shown(result, pending, row, column);
-      if (full || isJsonValue(current, field.data_type) || current?.includes("\n")) setEditing({ row, column, value: current, source: field });
+      if (full || isJsonValue(current, field.data_type) || (current !== null && isLongText(current))) setEditing({ row, column, value: current, source: field });
       else setInline({ row, column });
-    } else if (value !== null && looksLikeJson(value)) {
+    } else if (value !== null && (looksLikeJson(value) || isLongText(value))) {
       setOpened(value);
     }
   }
@@ -575,7 +575,7 @@ export function ResultsGrid({
                         data-selected={isColumnSelected(selection, column) || rowSelected || cellSelected}
                         onMouseDown={(event) => !typing && startOnCell(event, row, column)}
                         data-edited={cellEdited || undefined}
-                        title={onSave && source?.columns[column] && !rowDeleted ? "Double-click to edit, Alt-double-click for the full editor" : value !== null && looksLikeJson(value) ? "Double-click to view the JSON" : undefined}
+                        title={onSave && source?.columns[column] && !rowDeleted ? "Double-click to edit, Alt-double-click for the full editor" : value !== null && looksLikeJson(value) ? "Double-click to view the JSON" : value !== null && isLongText(value) ? "Double-click to read all of it" : undefined}
                         onDoubleClick={(event) => open(row, column, value, event.altKey)}
                         onContextMenu={(event) => showRelated(event, column, row)}
                         onMouseEnter={() => pressing.current && setSelection((current) => dragTo(current, row, column))}

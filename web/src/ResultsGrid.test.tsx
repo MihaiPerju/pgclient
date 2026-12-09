@@ -665,6 +665,43 @@ describe("JSON cells", () => {
   });
 });
 
+describe("long text cells", () => {
+  const long = "word ".repeat(40).trim();
+  const text: ResultSet = { columns: ["id", "body"], rows: [["1", long], ["2", "line one\nline two"], ["3", "short"]], rowsAffected: 3 };
+
+  test("double-clicking a long one opens all of it", async () => {
+    render(<ResultsGrid result={text} />);
+
+    await userEvent.dblClick(cellAt(1, 1));
+
+    expect((await screen.findByLabelText("Cell text")).textContent).toBe(long);
+  });
+
+  test("one over several lines opens too, with its line breaks", async () => {
+    render(<ResultsGrid result={text} />);
+
+    await userEvent.dblClick(cellAt(2, 1));
+    expect((await screen.findByLabelText("Cell text")).textContent).toBe("line one\nline two");
+  });
+
+  test("a short one does nothing", async () => {
+    render(<ResultsGrid result={text} />);
+
+    await userEvent.dblClick(cellAt(3, 1));
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a long one in a column that can be edited opens the full editor and not the one-line box", async () => {
+    const source: ResultSource = { state: "editable", schema: "public", table: "notes", columns: [{ name: "id", data_type: "integer", nullable: false, has_default: true }, { name: "body", data_type: "text", nullable: true, has_default: false }], key: ["id"] };
+    render(<ResultsGrid result={{ ...text, source }} onSave={vi.fn(async () => {})} />);
+
+    await userEvent.dblClick(cellAt(1, 1));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+});
+
 describe("deleting and editing rows, which are written only once saved", () => {
   const source: ResultSource = {
     state: "editable",

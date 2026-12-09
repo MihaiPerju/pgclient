@@ -7,6 +7,11 @@ export interface JsonToken {
 
 const TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g;
 
+/** Longer than this, a cell is cut off by its column, so it is opened to be read. */
+export const LONG_TEXT = 80;
+
+export const isLongText = (value: string) => value.length > LONG_TEXT || value.includes("\n");
+
 export const looksLikeJson = (value: string) => /^\s*[{[]/.test(value);
 
 /** The value laid out over lines, or null when it is not an object or an array, which is all a cell is opened for. */
