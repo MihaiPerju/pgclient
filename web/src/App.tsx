@@ -14,6 +14,7 @@ import { TabDragProvider } from "./TabDrag";
 import { commandFor, onMac, tabForNumber, type Command } from "./shortcuts";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { useTheme } from "./theme";
+import { shelfKey, shelvedTexts, switchServer, type Shelves } from "./shelves";
 import { addTab, closeTab, focusedTab, focusPane, LAYOUT_KEY, mergePanes, moveTab, newTabId, nudgeTab, parseLayout, placeTab, selectTab, serializeLayout, splitPane, tabLabel, tabsOf, textKey, type Layout, type Tab } from "./tabs";
 
 const SERVER_KEY = "pgclient.server";
@@ -51,6 +52,8 @@ export function App({ gateway }: { gateway: Gateway }) {
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   /** The text kept before there were tabs, handed to the first tab that is pointed at the server and database it was written for. */
   const legacy = useRef<Record<string, string>>({});
+  /** What each tab had on the servers it was pointed at before, which comes back when it is pointed there again. */
+  const shelves = useRef<Shelves>({});
   /** Puts a table's query in the editor of the pane being worked in. */
   const insert = useRef<(sql: string) => void>(() => {});
   /** Does what a shortcut asks, with the layout as it is when the key is pressed. */
@@ -96,6 +99,9 @@ export function App({ gateway }: { gateway: Gateway }) {
       }
       const texts: Record<string, Workspace> = {};
       for (const tab of tabsOf(kept)) texts[tab.id] = { ...emptyWorkspace, text: saved[textKey(tab.id)] ?? "" };
+      for (const [tabId, texts] of Object.entries(shelvedTexts(saved, tabsOf(kept).map((tab) => tab.id)))) {
+        shelves.current[tabId] = Object.fromEntries(Object.entries(texts).map(([at, text]) => [at, { ...emptyWorkspace, text }]));
+      }
       setList(found);
       setLayout(kept);
       setWorkspaces((all) => ({ ...texts, ...all }));
@@ -180,9 +186,20 @@ export function App({ gateway }: { gateway: Gateway }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [toggleTables]);
 
-  /** What a tab shows belongs to the database it was run on, so pointing it somewhere else leaves the text and drops the results. */
+  /** Another server has its own editor and results, and what the tab had on the one it leaves is kept for when it comes back. On the same server, the text stays and the results, which belong to the database they came from, go. */
   function pointTab(id: string, change: Partial<Pick<Tab, "serverId" | "database">>) {
-    updateTab(id, (tab) => ({ ...tab, ...change }));
+    const tab = tabsOf(layout).find((one) => one.id === id);
+    if (tab && change.serverId && change.serverId !== tab.serverId) {
+      const current = workspaces[id] ?? emptyWorkspace;
+      const moved = switchServer(shelves.current, id, tab.serverId, change.serverId, current);
+      shelves.current = moved.shelves;
+      if (tab.serverId) remember(shelfKey(id, tab.serverId), current.text);
+      remember(textKey(id), moved.workspace.text);
+      setWorkspaces((all) => ({ ...all, [id]: moved.workspace }));
+      updateTab(id, (one) => ({ ...one, ...change }));
+      return;
+    }
+    updateTab(id, (one) => ({ ...one, ...change }));
     updateWorkspace(id, (workspace) => ({ ...workspace, run: idle }));
   }
 
@@ -193,6 +210,11 @@ export function App({ gateway }: { gateway: Gateway }) {
   function dropTab(id: string) {
     clearTimeout(saveTimers.current[textKey(id)]);
     void gateway.saveQuery(textKey(id), "").catch(() => {});
+    for (const at of Object.keys(shelves.current[id] ?? {})) {
+      clearTimeout(saveTimers.current[shelfKey(id, at)]);
+      void gateway.saveQuery(shelfKey(id, at), "").catch(() => {});
+    }
+    delete shelves.current[id];
     setLayout((now) => closeTab(now, id));
     setWorkspaces((all) => Object.fromEntries(Object.entries(all).filter(([at]) => at !== id)));
   }

@@ -83,6 +83,30 @@ test("pointing a tab at another database keeps what was written and drops the re
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 
+test("switching to another server starts with its own editor, and coming back brings back what was written and its results", async () => {
+  const fake = await ready();
+  await userEvent.type(screen.getByLabelText("SQL"), "select 1");
+  await userEvent.click(run());
+  act(() =>
+    fake.send(
+      { type: "result_started", columns: ["id"] },
+      { type: "rows", rows: [["1"]] },
+      { type: "result_finished", rows_affected: 1 },
+      { type: "finished", elapsed_ms: 3 },
+    ),
+  );
+  await screen.findByRole("table");
+
+  await pick(server(), "Staging");
+
+  expect(screen.getByLabelText("SQL")).toHaveValue("");
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  await pick(server(), "Local");
+
+  await waitFor(() => expect(screen.getByLabelText("SQL")).toHaveValue("select 1"));
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+});
+
 test("rows appear as they arrive, with NULL shown for a missing value and a line of totals", async () => {
   const fake = await ready();
   await userEvent.type(screen.getByLabelText("SQL"), "select 1");
