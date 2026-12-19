@@ -72,7 +72,7 @@ export function fakeGateway(
   const gateway = {
     listServers: vi.fn(async (): Promise<ServerList> => ({ servers, problems: extras.problems ?? [], file: extras.file ?? null })),
     saveServer: vi.fn(async (draft: ServerDraft): Promise<SavedServer> => {
-      const saved = { id: draft.id ?? "new", name: draft.name, host: draft.host, port: draft.port, user: draft.user, database: draft.database, group: draft.group };
+      const saved = { id: draft.id ?? "new", name: draft.name, host: draft.host, port: draft.port, user: draft.user, database: draft.database, group: draft.group, profile: draft.profile };
       servers = [...servers.filter((s) => s.id !== saved.id), saved];
       return saved;
     }),

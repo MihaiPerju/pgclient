@@ -49,6 +49,10 @@
           "group": {
             "type": "string"
           },
+          "profile": {
+            "type": "string",
+            "description": "Whose server this is, such as a client or personal. Choosing a profile at the top shows only its servers, and servers in no profile, with tabs of its own."
+          },
           "environment": {
             "enum": [
               "local",

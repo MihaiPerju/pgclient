@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::server_book::{
-    Environment, FileServer, SavedServer, ServerBook, ServerDraft, Source, file_id,
+    Environment, FileServer, SavedServer, ServerBook, ServerDraft, Source, file_id, profile_of,
 };
 use crate::{Error, Tunnel};
 
@@ -35,6 +35,8 @@ struct ExportServer {
     #[serde(skip_serializing_if = "Option::is_none")]
     group: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     environment: Option<Environment>,
     #[serde(skip_serializing_if = "Option::is_none")]
     password: Option<String>,
@@ -57,6 +59,7 @@ struct Entry {
     password: Option<String>,
     database: Option<String>,
     group: Option<String>,
+    profile: Option<String>,
     /// Read as text, so one unknown environment skips its entry and not the whole file.
     environment: Option<String>,
     tunnel: Option<Tunnel>,
@@ -120,6 +123,7 @@ fn draft(
         user,
         database: parts.database,
         group,
+        profile: None,
         environment,
         password: parts.password,
     })
@@ -147,10 +151,9 @@ fn from_entry(entry: Entry) -> Result<Read, String> {
         .environment
         .map(|text| text.parse::<Environment>())
         .transpose()?;
-    Ok((
-        draft(parts, Some(name), entry.group, environment)?,
-        entry.tunnel,
-    ))
+    let mut server = draft(parts, Some(name), entry.group, environment)?;
+    server.profile = profile_of(entry.profile);
+    Ok((server, entry.tunnel))
 }
 
 pub(crate) fn read_json(text: &str) -> Result<Vec<Result<Read, String>>, Error> {
@@ -206,6 +209,7 @@ impl ServerBook {
                      user,
                      database,
                      group,
+                     profile,
                      environment,
                      ..
                  }| {
@@ -224,6 +228,7 @@ impl ServerBook {
                         user,
                         database,
                         group,
+                        profile,
                         environment,
                         password,
                     }
@@ -300,6 +305,7 @@ pub(crate) fn read_servers_file(path: &std::path::Path) -> (Vec<FileServer>, Vec
                     user: draft.user,
                     database: draft.database,
                     group: draft.group,
+                    profile: draft.profile,
                     environment: draft.environment,
                     source: Source::File,
                 },

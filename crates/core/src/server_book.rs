@@ -73,6 +73,9 @@ pub struct SavedServer {
     pub database: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    /// Whose server this is, such as a client or personal; the app shows one profile at a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<Environment>,
     #[serde(default)]
@@ -91,6 +94,8 @@ pub struct ServerDraft {
     pub database: Option<String>,
     #[serde(default)]
     pub group: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
     #[serde(default)]
     pub environment: Option<Environment>,
     pub password: Option<String>,
@@ -129,6 +134,11 @@ pub(crate) fn file_id(name: &str, environment: Option<Environment>) -> String {
         Some(environment) => format!("{FILE_ID_PREFIX}{name}@{}", environment.as_str()),
         None => format!("{FILE_ID_PREFIX}{name}"),
     }
+}
+
+/// Blank is no profile.
+pub(crate) fn profile_of(profile: Option<String>) -> Option<String> {
+    profile.map(|text| text.trim().to_string()).filter(|text| !text.is_empty())
 }
 
 fn is_from_file(id: &str) -> bool {
@@ -203,6 +213,7 @@ impl ServerBook {
             user: draft.user,
             database: draft.database,
             group: draft.group,
+            profile: profile_of(draft.profile),
             environment: draft.environment,
             source: Source::App,
         };

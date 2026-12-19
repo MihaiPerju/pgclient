@@ -279,7 +279,7 @@ test("a server can be added from the form, and is chosen straight away", async (
   await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
   await waitFor(() =>
-    expect(fake.gateway.saveServer).toHaveBeenCalledWith({ id: null, name: "Docker", host: "localhost", port: 5435, user: "pgclient", database: null, group: null, environment: null, password: "pgclient" }),
+    expect(fake.gateway.saveServer).toHaveBeenCalledWith({ id: null, name: "Docker", host: "localhost", port: 5435, user: "pgclient", database: null, group: null, profile: null, environment: null, password: "pgclient" }),
   );
   await waitFor(() => expect(fake.gateway.listDatabases).toHaveBeenCalledWith("new"));
 });
@@ -1583,5 +1583,89 @@ describe("arranging the charts", () => {
     await userEvent.click(within(screen.getByRole("figure", { name: "WAL records" })).getByRole("button", { name: "Full screen" }));
 
     expect(screen.getByRole("dialog", { name: "WAL records" })).toBeInTheDocument();
+  });
+});
+
+describe("profiles", () => {
+  const work = { id: "w1", name: "Mailing", host: "h", port: 1, user: "u", profile: "fannilla" };
+  const client = { id: "c1", name: "Control", host: "h", port: 1, user: "u", profile: "swans" };
+  const loose = { id: "p1", name: "Playground", host: "h", port: 1, user: "u" };
+  const servers = [work, client, loose];
+  const databases = { w1: ["mailing"], c1: ["control"], p1: ["playground"] };
+  const profile = () => screen.getByRole("combobox", { name: "Profile" });
+  const chosenServer = () => server().closest(".ant-select-content-has-value")?.getAttribute("title") ?? null;
+
+  async function serverOptions() {
+    await userEvent.click(server());
+    const list = document.getElementById(server().getAttribute("aria-controls") ?? "");
+    const popup = list?.closest(".ant-select-dropdown") ?? document.body;
+    const titles = Array.from(popup.querySelectorAll(".ant-select-item-option")).map((option) => option.getAttribute("title"));
+    await userEvent.keyboard("{Escape}");
+    return titles;
+  }
+
+  beforeEach(() => localStorage.clear());
+
+  test("there is no profile choice when no server names one", async () => {
+    render(<App gateway={fakeGateway([local]).gateway} />);
+    await screen.findByRole("combobox", { name: "Server" });
+    expect(screen.queryByRole("combobox", { name: "Profile" })).not.toBeInTheDocument();
+  });
+
+  test("a profile offers only its own servers and those in no profile", async () => {
+    render(<App gateway={fakeGateway(servers, databases).gateway} />);
+    await screen.findByRole("combobox", { name: "Profile" });
+    expect(await serverOptions()).toEqual(["Mailing", "Control", "Playground"]);
+
+    await pick(profile(), "fannilla");
+
+    expect(await serverOptions()).toEqual(["Mailing", "Playground"]);
+  });
+
+  test("each profile has its own tabs, and coming back brings them back", async () => {
+    const fake = fakeGateway(servers, databases);
+    render(<App gateway={fake.gateway} />);
+    await pick(await screen.findByRole("combobox", { name: "Profile" }), "fannilla");
+    await pick(server(), "Mailing");
+    await waitFor(() => expect(fake.gateway.listDatabases).toHaveBeenCalledWith("w1"));
+    await waitFor(() => expect(chosenServer()).toBe("Mailing"));
+
+    await pick(profile(), "swans");
+    expect(chosenServer()).toBeNull();
+    await pick(server(), "Control");
+
+    await pick(profile(), "fannilla");
+    await waitFor(() => expect(chosenServer()).toBe("Mailing"));
+    await waitFor(() => expect(fake.gateway.saveQuery).toHaveBeenCalledWith("tabs@profile:swans", expect.stringContaining("c1")), { timeout: 2000 });
+  });
+
+  test("the profile chosen last is chosen again next time, with its tabs", async () => {
+    const queries = { "tabs@profile:swans": JSON.stringify({ panes: [{ tabs: [{ id: "t1", serverId: "c1", database: "control" }], active: "t1" }], focus: 0 }) };
+    localStorage.setItem("pgclient.profile", "swans");
+    render(<App gateway={fakeGateway(servers, databases, { queries }).gateway} />);
+
+    expect(await screen.findByTitle("swans")).toBeInTheDocument();
+    expect(await screen.findByTitle("Control")).toBeInTheDocument();
+  });
+
+  test("a profile no server names any more falls back to all", async () => {
+    localStorage.setItem("pgclient.profile", "gone");
+    render(<App gateway={fakeGateway(servers, databases).gateway} />);
+
+    expect(await screen.findByTitle("All profiles")).toBeInTheDocument();
+  });
+
+  test("a server added while in a profile is put in it", async () => {
+    const fake = fakeGateway(servers, databases);
+    render(<App gateway={fake.gateway} />);
+    await pick(await screen.findByRole("combobox", { name: "Profile" }), "swans");
+    await userEvent.click(screen.getByRole("button", { name: "Add server" }));
+    const form = await screen.findByRole("dialog");
+    expect(within(form).getByLabelText("Profile")).toHaveValue("swans");
+    await userEvent.type(within(form).getByLabelText("Name"), "Firm");
+
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(fake.gateway.saveServer).toHaveBeenCalledWith(expect.objectContaining({ name: "Firm", profile: "swans" })));
   });
 });

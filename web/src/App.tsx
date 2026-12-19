@@ -1,9 +1,10 @@
 import { LayoutOutlined, PlusOutlined, SwapOutlined } from "@ant-design/icons";
-import { Alert, Button, Empty, Flex, Spin, Typography, theme } from "antd";
+import { Alert, Button, Empty, Flex, Select, Spin, Typography, theme } from "antd";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import type { Gateway, SavedServer, ServerDraft, ServerList } from "./gateway";
 import { emptyWorkspace, Pane, type Workspace } from "./Pane";
+import { inProfile, layoutKeyOf, PROFILE_KEY, profilesOf } from "./profiles";
 import { ResizeHandle, usePaneSize } from "./resize";
 import { idle } from "./results";
 import { ServerModal } from "./ServerModal";
@@ -15,7 +16,7 @@ import { commandFor, onMac, tabForNumber, type Command } from "./shortcuts";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { useTheme } from "./theme";
 import { shelfKey, shelvedTexts, switchServer, type Shelves } from "./shelves";
-import { addTab, closeTab, focusedTab, focusPane, LAYOUT_KEY, mergePanes, moveTab, newTabId, nudgeTab, parseLayout, placeTab, selectTab, serializeLayout, splitPane, tabLabel, tabsOf, textKey, type Layout, type Tab } from "./tabs";
+import { addTab, closeTab, focusedTab, focusPane, mergePanes, moveTab, newTabId, nudgeTab, parseLayout, placeTab, selectTab, serializeLayout, splitPane, tabLabel, tabsOf, textKey, type Layout, type Tab } from "./tabs";
 
 const SERVER_KEY = "pgclient.server";
 const databaseKey = (serverId: string) => `pgclient.database.${serverId}`;
@@ -34,10 +35,13 @@ const SAVE_DELAY_MS = 400;
 const workspaceKey = (serverId: string | null, database: string | null) => `${serverId ?? ""}\u0000${database ?? ""}`;
 
 const alone: Layout = { panes: [], focus: 0 };
+const ALL_PROFILES = "\u0000all";
 
 export function App({ gateway }: { gateway: Gateway }) {
   const [list, setList] = useState<ServerList | null>(null);
   const [layout, setLayout] = useState<Layout>(alone);
+  /** Only this profile's servers are offered, and it has tabs of its own. Null is every server. */
+  const [profile, setProfile] = useState<string | null>(null);
   /** The databases of each server, asked for once, so going back to a tab does not connect again. */
   const [databasesOf, setDatabasesOf] = useState<Record<string, string[]>>({});
   const [workspaces, setWorkspaces] = useState<Record<string, Workspace>>({});
@@ -52,6 +56,8 @@ export function App({ gateway }: { gateway: Gateway }) {
   const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   /** The text kept before there were tabs, handed to the first tab that is pointed at the server and database it was written for. */
   const legacy = useRef<Record<string, string>>({});
+  /** Everything read from the file at start, with each profile's tabs kept up to date, so a profile switched to finds its tabs and their texts. */
+  const stored = useRef<Record<string, string>>({});
   /** What each tab had on the servers it was pointed at before, which comes back when it is pointed there again. */
   const shelves = useRef<Shelves>({});
   /** Puts a table's query in the editor of the pane being worked in. */
@@ -89,10 +95,14 @@ export function App({ gateway }: { gateway: Gateway }) {
   // The servers and what was kept of the tabs are read together, so the tabs that come back are on servers that are there.
   useEffect(() => {
     Promise.all([gateway.listServers(), gateway.loadQueries().catch(() => ({}) as Record<string, string>)]).then(([found, saved]) => {
-      let kept = parseLayout(saved[LAYOUT_KEY], found.servers.map((server) => server.id));
+      stored.current = { ...saved };
+      const remembered = localStorage.getItem(PROFILE_KEY);
+      const chosen = remembered && profilesOf(found.servers).includes(remembered) ? remembered : null;
+      const offered = found.servers.filter((server) => inProfile(server, chosen));
+      let kept = parseLayout(saved[layoutKeyOf(chosen)], offered.map((server) => server.id));
       if (!kept) {
         const last = localStorage.getItem(SERVER_KEY);
-        const serverOfLast = last && found.servers.some((server) => server.id === last) ? last : null;
+        const serverOfLast = last && offered.some((server) => server.id === last) ? last : null;
         const id = newTabId();
         kept = { panes: [{ tabs: [{ id, serverId: serverOfLast, database: serverOfLast ? localStorage.getItem(databaseKey(serverOfLast)) : null }], active: id }], focus: 0 };
         legacy.current = saved;
@@ -103,14 +113,18 @@ export function App({ gateway }: { gateway: Gateway }) {
         shelves.current[tabId] = Object.fromEntries(Object.entries(texts).map(([at, text]) => [at, { ...emptyWorkspace, text }]));
       }
       setList(found);
+      setProfile(chosen);
       setLayout(kept);
       setWorkspaces((all) => ({ ...texts, ...all }));
     });
   }, [gateway]);
 
   useEffect(() => {
-    if (layout.panes.length > 0) remember(LAYOUT_KEY, serializeLayout(layout));
-  }, [layout, remember]);
+    if (layout.panes.length === 0) return;
+    const key = layoutKeyOf(profile);
+    stored.current[key] = serializeLayout(layout);
+    remember(key, stored.current[key]);
+  }, [layout, profile, remember]);
 
   // A tab pointed at a server and database that had text written for it before there were tabs takes that text, once, if it has none of its own.
   useEffect(() => {
@@ -269,6 +283,24 @@ export function App({ gateway }: { gateway: Gateway }) {
     }
   };
 
+  /** Puts away this profile's tabs and brings out the other's, or one empty tab the first time. */
+  function chooseProfile(next: string | null) {
+    if (next === profile || servers === null) return;
+    stored.current[layoutKeyOf(profile)] = serializeLayout(layout);
+    const offered = servers.filter((server) => inProfile(server, next));
+    const id = newTabId();
+    const kept = parseLayout(stored.current[layoutKeyOf(next)], offered.map((server) => server.id)) ?? { panes: [{ tabs: [{ id, serverId: null, database: null }], active: id }], focus: 0 };
+    const ids = tabsOf(kept).map((tab) => tab.id);
+    for (const [tabId, texts] of Object.entries(shelvedTexts(stored.current, ids))) {
+      shelves.current[tabId] ??= Object.fromEntries(Object.entries(texts).map(([at, text]) => [at, { ...emptyWorkspace, text }]));
+    }
+    setWorkspaces((all) => ({ ...Object.fromEntries(ids.map((tabId) => [tabId, { ...emptyWorkspace, text: stored.current[textKey(tabId)] ?? "" }])), ...all }));
+    if (next === null) localStorage.removeItem(PROFILE_KEY);
+    else localStorage.setItem(PROFILE_KEY, next);
+    setProfile(next);
+    setLayout(kept);
+  }
+
   async function saveServer(draft: ServerDraft) {
     const saved = await gateway.saveServer(draft);
     await reload();
@@ -315,6 +347,8 @@ export function App({ gateway }: { gateway: Gateway }) {
   }
 
   const border = `1px solid ${token.colorBorderSecondary}`;
+  const profiles = profilesOf(servers);
+  const offered = servers.filter((server) => inProfile(server, profile));
   const viewOf = (tab: Tab): TabView => ({ id: tab.id, ...tabLabel(tab, servers), busy: workspaces[tab.id]?.run.status === "running" });
   const labelOf = (id: string) => {
     const found = tabsOf(layout).find((tab) => tab.id === id);
@@ -333,6 +367,17 @@ export function App({ gateway }: { gateway: Gateway }) {
           onClick={toggleTables}
         />
         <Button type="text" icon={<SwapOutlined />} aria-label="Import / export" title="Import / export servers" onClick={() => setSharing(true)} />
+        {profiles.length > 0 && (
+          <Select
+            aria-label="Profile"
+            size="small"
+            variant="borderless"
+            popupMatchSelectWidth={false}
+            value={profile ?? ALL_PROFILES}
+            onChange={(value: string) => chooseProfile(value === ALL_PROFILES ? null : value)}
+            options={[{ value: ALL_PROFILES, label: "All profiles" }, ...profiles.map((name) => ({ value: name, label: name }))]}
+          />
+        )}
         <Flex style={{ marginLeft: "auto" }}>
           <ThemeSwitch />
         </Flex>
@@ -365,7 +410,7 @@ export function App({ gateway }: { gateway: Gateway }) {
               <Pane
                 key={index}
                 gateway={gateway}
-                servers={servers}
+                servers={offered}
                 databasesOf={databasesOf}
                 connecting={connecting}
                 tabs={pane.tabs}
@@ -427,7 +472,7 @@ export function App({ gateway }: { gateway: Gateway }) {
         </TabDragProvider>
       </Flex>
       {sharingModal}
-      <ServerModal open={form !== null} editing={form?.editing ?? null} onSave={saveServer} onClose={() => setForm(null)} />
+      <ServerModal open={form !== null} editing={form?.editing ?? null} profile={profile} onSave={saveServer} onClose={() => setForm(null)} />
     </Flex>
   );
 }

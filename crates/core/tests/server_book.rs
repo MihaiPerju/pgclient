@@ -14,6 +14,7 @@ fn local(password: Option<&str>) -> ServerDraft {
         user: "postgres".into(),
         database: None,
         group: None,
+        profile: None,
         environment: None,
         password: password.map(Into::into),
     }

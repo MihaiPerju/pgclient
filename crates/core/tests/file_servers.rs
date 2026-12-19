@@ -75,6 +75,7 @@ fn they_sit_beside_the_servers_saved_in_the_app() {
             user: "u".into(),
             database: None,
             group: None,
+            profile: None,
             environment: None,
             password: None,
         })
@@ -136,6 +137,7 @@ fn a_file_that_is_broken_is_reported_and_the_saved_servers_still_list() {
             user: "u".into(),
             database: None,
             group: None,
+            profile: None,
             environment: None,
             password: None,
         })
@@ -255,6 +257,7 @@ fn a_server_from_the_file_cannot_be_edited_or_removed_in_the_app() {
         user: "u".into(),
         database: None,
         group: None,
+        profile: None,
         environment: None,
         password: None,
     });

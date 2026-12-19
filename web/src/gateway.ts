@@ -21,6 +21,8 @@ export interface SavedServer {
   /** Opened first when the server is chosen, if it is one of its databases. */
   database?: string | null;
   group?: string | null;
+  /** Whose server this is, such as a client or personal. */
+  profile?: string | null;
   environment?: Environment | null;
   /** Where it was set up: in the app, or in the servers file, where it is also changed. */
   source?: "app" | "file";
@@ -161,6 +163,7 @@ export interface ServerDraft {
   user: string;
   database: string | null;
   group: string | null;
+  profile?: string | null;
   environment: Environment | null;
   password: string | null;
 }
