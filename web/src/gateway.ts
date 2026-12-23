@@ -168,7 +168,7 @@ export interface ServerDraft {
   password: string | null;
 }
 
-/** The only thing the screens know about whatever runs the queries: the desktop shell today, a web server if there is ever one. */
+/** The only thing the screens know about whatever runs the queries: the desktop shell, or pgclient-serve in a browser tab. */
 export interface Gateway {
   listServers(): Promise<ServerList>;
   saveServer(draft: ServerDraft): Promise<SavedServer>;

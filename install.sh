@@ -23,3 +23,9 @@ rm -rf "$built_app"
 xattr -dr com.apple.quarantine "$installed_app"
 
 echo "Installed $installed_app"
+
+# The browser version; embeds web/dist, which the app build above just made.
+cargo build --release -p pgclient-serve
+mkdir -p "$HOME/.local/bin"
+cp target/release/pgclient-serve "$HOME/.local/bin/pgclient-serve"
+echo "Installed ~/.local/bin/pgclient-serve"

@@ -1,31 +1,15 @@
-mod keychain;
-
-use std::sync::Arc;
-
 use pgclient_core::{
-    Applied, CatalogTable, Change, ColumnInfo, Core, ImportReport, Listing, MetricsSnapshot,
-    QueryEvent, ResultSource, SavedQueries, SavedServer, ServerBook, ServerDraft, Session, Stop,
-    TableInfo, login_path,
+    Applied, CatalogTable, Change, ColumnInfo, ImportReport, Listing, MetricsSnapshot, QueryEvent,
+    ResultSource, SavedServer, ServerDraft, Session, Stop, TableInfo, Workspace,
 };
 use tauri::ipc::Channel;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-struct App {
-    core: Core,
-    servers: ServerBook,
-    queries: SavedQueries,
-}
+type App = Workspace;
 
 type Reply<T> = Result<T, String>;
-
-/// Like kubectl's KUBECONFIG: a variable can point somewhere else, and otherwise the usual place under the home folder is used.
-fn env_path(name: &str) -> Option<std::path::PathBuf> {
-    std::env::var_os(name)
-        .filter(|value| !value.is_empty())
-        .map(Into::into)
-}
 
 fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
@@ -278,29 +262,7 @@ pub fn run() {
         .menu(menu)
         .setup(|app| {
             let saved = app.path().app_config_dir()?.join("servers.json");
-            let home = app.path().home_dir()?;
-            let tools_home = home.display().to_string();
-            app.manage(App {
-                // Opened from the Dock, the app is not given a terminal's PATH, and kubectl is on that one.
-                core: Core::with_tunnel_path_resolver(move || {
-                    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-                    login_path::resolve(
-                        &shell,
-                        &std::env::var("PATH").unwrap_or_default(),
-                        &tools_home,
-                    )
-                }),
-                servers: ServerBook::new(saved, Arc::new(keychain::Keychain))
-                    .with_file(
-                        env_path("PGCLIENT_CONFIG")
-                            .unwrap_or_else(|| home.join(".pgclient").join("servers.json")),
-                    )
-                    .with_passfile(env_path("PGPASSFILE").unwrap_or_else(|| home.join(".pgpass"))),
-                queries: SavedQueries::new(
-                    env_path("PGCLIENT_QUERIES")
-                        .unwrap_or_else(|| home.join(".pgclient").join("queries.json")),
-                ),
-            });
+            app.manage(Workspace::for_user(&app.path().home_dir()?, saved));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

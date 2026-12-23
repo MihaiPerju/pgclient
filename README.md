@@ -21,8 +21,15 @@ Add `localhost:5435`, user `pgclient`, password `pgclient` as a server to try it
 ## Layout
 
 - `crates/core`: everything that touches a database. Knows nothing of windows or HTTP, so any shell can drive it.
-- `src-tauri`: the desktop shell. Exposes the core as commands, and keeps passwords in the macOS Keychain.
-- `web`: the UI. It talks only to the `Gateway` interface in `src/gateway.ts`, so a web server could stand in for Tauri without touching a screen.
+- `src-tauri`: the desktop shell. Exposes the core as commands.
+- `crates/serve`: the browser shell. The same commands over HTTP, on this machine only.
+- `web`: the UI. It talks only to the `Gateway` interface in `src/gateway.ts`: Tauri, pgclient-serve, or the demo.
+
+## In a browser
+
+    pgclient-serve --open        # or: cargo run --release -p pgclient-serve -- --open
+
+Serves the app at `http://127.0.0.1:5480` with the same servers, profiles, saved queries and Keychain passwords as the desktop app, so both can be open at once. It listens on 127.0.0.1 only and answers only requests carrying the token in `~/.pgclient/serve-token`, from a page on its own address. Open the printed address once; the tab keeps the token, so the plain address works after. `--port N` picks another port. Build the web app first (`npm --prefix web run build`): the binary embeds it.
 
 ## Servers file
 

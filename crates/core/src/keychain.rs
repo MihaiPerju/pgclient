@@ -1,5 +1,5 @@
+use crate::{Error, SecretStore};
 use keyring::Entry;
-use pgclient_core::{Error, SecretStore};
 
 const SERVICE: &str = "pgclient";
 
